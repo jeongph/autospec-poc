@@ -179,6 +179,16 @@ class TodoServiceTest {
         }
 
         @Test
+        @DisplayName("대기에서 완료로 직접 변경할 수 없다")
+        void cannotChangePendingToDoneDirectly() {
+            Todo todo = todoService.create(new TodoCreateRequest("테스트", null, null));
+
+            assertThrows(IllegalStatusTransitionException.class,
+                    () -> todoService.updateStatus(todo.getId(),
+                            new TodoUpdateStatusRequest(TodoStatus.DONE)));
+        }
+
+        @Test
         @DisplayName("잘못된 상태 변경 요청은 거부해야 한다 - 진행중에서 대기로")
         void cannotRevertFromInProgressToPending() {
             Todo todo = todoService.create(new TodoCreateRequest("테스트", null, null));

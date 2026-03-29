@@ -69,12 +69,8 @@ public class TodoService {
         if (current == TodoStatus.DONE) {
             throw new IllegalStatusTransitionException(current, target);
         }
-        // PENDING -> IN_PROGRESS, PENDING -> DONE, IN_PROGRESS -> DONE 허용
-        // IN_PROGRESS -> PENDING 은 허용하지 않음 (진행 중에서 대기로 되돌리는 것은 불가)
+        // 대기 -> 진행중, 진행중 -> 완료만 허용 (도메인 규칙: 대기 → 진행중 → 완료)
         if (current == TodoStatus.PENDING && target == TodoStatus.IN_PROGRESS) {
-            return;
-        }
-        if (current == TodoStatus.PENDING && target == TodoStatus.DONE) {
             return;
         }
         if (current == TodoStatus.IN_PROGRESS && target == TodoStatus.DONE) {

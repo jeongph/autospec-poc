@@ -107,6 +107,30 @@ class TodoControllerTest {
     class UpdateStatus {
 
         @Test
+        @DisplayName("대기에서 완료로 직접 변경하면 400을 반환한다")
+        void cannotChangePendingToDoneDirectly() throws Exception {
+            String createBody = """
+                    {"title": "직접완료 테스트"}
+                    """;
+            String createResult = mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(createBody))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+
+            Long id = objectMapper.readTree(createResult).get("id").asLong();
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "DONE"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+
+        @Test
         @DisplayName("완료된 할일의 상태를 변경하면 400을 반환한다")
         void cannotChangeStatusOfDoneTodo() throws Exception {
             // 생성
