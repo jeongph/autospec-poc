@@ -156,8 +156,166 @@ class TodoControllerTest {
     }
 
     @Nested
+    @DisplayName("할일 흐름")
+    class TodoLifecycle {
+
+        @Test
+        @DisplayName("생성 → 진행중 → 완료 전체 흐름이 동작한다")
+        void fullLifecycle() throws Exception {
+            // 1. 생성 - 모든 필드 검증
+            String createResult = mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "흐름 테스트", "priority": "HIGH", "dueDate": "2099-12-31"}
+                                    """))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.id").exists())
+                    .andExpect(jsonPath("$.title").value("흐름 테스트"))
+                    .andExpect(jsonPath("$.status").value("PENDING"))
+                    .andExpect(jsonPath("$.priority").value("HIGH"))
+                    .andExpect(jsonPath("$.dueDate").value("2099-12-31"))
+                    .andExpect(jsonPath("$.createdAt").exists())
+                    .andReturn().getResponse().getContentAsString();
+
+            Long id = objectMapper.readTree(createResult).get("id").asLong();
+
+            // 2. 단건 조회로 데이터 일치 확인
+            mockMvc.perform(get("/api/todos/" + id))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.title").value("흐름 테스트"))
+                    .andExpect(jsonPath("$.status").value("PENDING"))
+                    .andExpect(jsonPath("$.priority").value("HIGH"));
+
+            // 3. 진행중으로 변경
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "IN_PROGRESS"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+            // 4. 완료로 변경
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "DONE"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("DONE"));
+
+            // 5. 완료 후 상태 변경 불가 확인
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "PENDING"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400));
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /api/todos - 마감일 검증")
+    class CreateTodoDueDate {
+
+        @Test
+        @DisplayName("과거 마감일로 생성하면 400을 반환한다")
+        void createWithPastDueDateReturns400() throws Exception {
+            mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "마감일 테스트", "dueDate": "2020-01-01"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+    }
+
+    @Nested
     @DisplayName("PATCH /api/todos/{id}/status")
     class UpdateStatus {
+
+        @Test
+        @DisplayName("존재하지 않는 할일의 상태를 변경하면 404를 반환한다")
+        void updateStatusOfNonExistentTodoReturns404() throws Exception {
+            mockMvc.perform(patch("/api/todos/999/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "IN_PROGRESS"}
+                                    """))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.status").value(404))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+
+        @Test
+        @DisplayName("진행중에서 대기로 되돌리면 400을 반환한다")
+        void cannotRevertFromInProgressToPending() throws Exception {
+            String createResult = mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "역전이 테스트"}
+                                    """))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+
+            Long id = objectMapper.readTree(createResult).get("id").asLong();
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "IN_PROGRESS"}
+                                    """))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "PENDING"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+
+        @Test
+        @DisplayName("완료에서 진행중으로 되돌리면 400을 반환한다")
+        void cannotRevertFromDoneToInProgress() throws Exception {
+            String createResult = mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "완료역전이 테스트"}
+                                    """))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+
+            Long id = objectMapper.readTree(createResult).get("id").asLong();
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "IN_PROGRESS"}
+                                    """))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "DONE"}
+                                    """))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "IN_PROGRESS"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
 
         @Test
         @DisplayName("대기에서 완료로 직접 변경하면 400을 반환한다")
