@@ -103,6 +103,59 @@ class TodoControllerTest {
     }
 
     @Nested
+    @DisplayName("에러 응답 형식")
+    class ErrorResponseFormat {
+
+        @Test
+        @DisplayName("잘못된 JSON을 보내면 400과 ErrorResponse 형식으로 반환한다")
+        void invalidJsonReturns400WithErrorResponse() throws Exception {
+            mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{invalid json}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+
+        @Test
+        @DisplayName("잘못된 상태 enum 값을 보내면 400과 ErrorResponse 형식으로 반환한다")
+        void invalidEnumValueReturns400WithErrorResponse() throws Exception {
+            String createBody = """
+                    {"title": "enum 테스트"}
+                    """;
+            String createResult = mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(createBody))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+
+            Long id = objectMapper.readTree(createResult).get("id").asLong();
+
+            mockMvc.perform(patch("/api/todos/" + id + "/status")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"status": "INVALID_STATUS"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+
+        @Test
+        @DisplayName("잘못된 우선순위 enum 값을 보내면 400과 ErrorResponse 형식으로 반환한다")
+        void invalidPriorityEnumReturns400WithErrorResponse() throws Exception {
+            mockMvc.perform(post("/api/todos")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"title": "우선순위 테스트", "priority": "INVALID"}
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").exists());
+        }
+    }
+
+    @Nested
     @DisplayName("PATCH /api/todos/{id}/status")
     class UpdateStatus {
 
