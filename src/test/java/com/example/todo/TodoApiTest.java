@@ -404,4 +404,127 @@ class TodoApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }
+
+    @Test
+    void 낮은_우선순위로_할일을_생성한다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("우선순위 낮음 테스트");
+        request.setPriority(TodoPriority.LOW);
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.priority").value("LOW"));
+    }
+
+    @Test
+    void 잘못된_우선순위로_할일을_만들_수_없다() throws Exception {
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"테스트\", \"priority\": \"URGENT\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 잘못된_형식의_ID로_조회하면_400을_반환한다() throws Exception {
+        mockMvc.perform(get("/api/todos/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 완료된_할일을_완료로_다시_변경할_수_없다() throws Exception {
+        TodoCreateRequest createRequest = new TodoCreateRequest();
+        createRequest.setTitle("완료 후 완료 변경 불가 테스트");
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(response).get("id").asLong();
+
+        TodoStatusUpdateRequest toInProgress = new TodoStatusUpdateRequest();
+        toInProgress.setStatus(TodoStatus.IN_PROGRESS);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(toInProgress)));
+
+        TodoStatusUpdateRequest toDone = new TodoStatusUpdateRequest();
+        toDone.setStatus(TodoStatus.DONE);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(toDone)));
+
+        TodoStatusUpdateRequest toDoneAgain = new TodoStatusUpdateRequest();
+        toDoneAgain.setStatus(TodoStatus.DONE);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toDoneAgain)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 빈_요청_본문으로_할일을_만들_수_없다() throws Exception {
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 할일_전체_라이프사이클을_검증한다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("라이프사이클 테스트");
+        request.setDueDate(LocalDate.now().plusDays(3));
+        request.setPriority(TodoPriority.HIGH);
+
+        String createResponse = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(createResponse).get("id").asLong();
+
+        mockMvc.perform(get("/api/todos/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("라이프사이클 테스트"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andExpect(jsonPath("$.dueDate").value(LocalDate.now().plusDays(3).toString()))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty());
+
+        TodoStatusUpdateRequest toInProgress = new TodoStatusUpdateRequest();
+        toInProgress.setStatus(TodoStatus.IN_PROGRESS);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toInProgress)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        TodoStatusUpdateRequest toDone = new TodoStatusUpdateRequest();
+        toDone.setStatus(TodoStatus.DONE);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toDone)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DONE"));
+
+        mockMvc.perform(get("/api/todos/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("라이프사이클 테스트"))
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andExpect(jsonPath("$.dueDate").value(LocalDate.now().plusDays(3).toString()));
+    }
 }
