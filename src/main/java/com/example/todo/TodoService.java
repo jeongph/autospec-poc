@@ -32,6 +32,9 @@ public class TodoService {
     }
 
     public Todo updateStatus(Long id, TodoStatus newStatus) {
+        if (newStatus == null) {
+            throw new InvalidTodoException("변경할 상태값은 필수입니다");
+        }
         Todo todo = findById(id);
         validateStatusTransition(todo.getStatus(), newStatus);
         todo.setStatus(newStatus);
