@@ -3,6 +3,7 @@
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from evaluator import evaluate, judge
@@ -38,6 +39,26 @@ def get_changed_files_in_last_commit(project_root: Path) -> list[str]:
         capture_output=True, text=True,
     )
     return [f for f in result.stdout.strip().split("\n") if f]
+
+
+def get_lines_changed(project_root: Path) -> tuple[int, int]:
+    """가장 최근 커밋의 추가/삭제 라인 수를 반환한다."""
+    result = subprocess.run(
+        ["git", "diff", "--numstat", "HEAD~1", "HEAD"],
+        cwd=str(project_root),
+        capture_output=True, text=True,
+    )
+    added = 0
+    deleted = 0
+    for line in result.stdout.strip().split("\n"):
+        if not line:
+            continue
+        parts = line.split("\t")
+        if parts[0] != "-":  # binary files show "-"
+            added += int(parts[0])
+        if parts[1] != "-":
+            deleted += int(parts[1])
+    return added, deleted
 
 
 def get_head_sha(project_root: Path) -> str:
@@ -130,7 +151,9 @@ def main():
         # 2. 프롬프트 구성 + AI 실행
         prompt = build_prompt(program_md, summary)
         print("  AI 실행 중... (timeout: 10분)")
+        cycle_start = time.time()
         has_new_commit = run_cycle(project_root, prompt)
+        cycle_duration = time.time() - cycle_start
 
         if not has_new_commit:
             print("  AI 완료: 커밋 없음 (변경 사항 없음)")
@@ -142,12 +165,13 @@ def main():
             write_run(runs_dir, cycle, "no_change",
                       {"build_success": True, "test_total": previous_test_total,
                        "test_passed": previous_test_total, "test_failed": 0, "test_diff": 0},
-                      "(변경 없음)", [])
+                      "(변경 없음)", [], duration_seconds=cycle_duration, lines_added=0, lines_deleted=0)
             print()
             continue
 
         commit_msg = get_last_commit_message(project_root)
         changed_files = get_changed_files_in_last_commit(project_root)
+        lines_added, lines_deleted = get_lines_changed(project_root)
         print(f'  AI 완료: 커밋 발견 "{commit_msg}"')
 
         # 3. 평가
@@ -155,7 +179,7 @@ def main():
         verdict = judge(evaluation)
         test_str = f"{evaluation['test_passed']}/{evaluation['test_total']}"
         diff_str = f"+{evaluation['test_diff']}" if evaluation['test_diff'] >= 0 else str(evaluation['test_diff'])
-        print(f"  평가: {'빌드 성공' if evaluation['build_success'] else '빌드 실패'}, 테스트 {test_str} ({diff_str})")
+        print(f"  평가: {'빌드 성공' if evaluation['build_success'] else '빌드 실패'}, 테스트 {test_str} ({diff_str}), {cycle_duration:.0f}초")
 
         # 4. 판정
         if verdict == "reject":
@@ -172,7 +196,8 @@ def main():
                 no_improvement_count += 1
                 if no_improvement_count >= MAX_NO_IMPROVEMENT:
                     print(f"  수렴: 연속 {MAX_NO_IMPROVEMENT}회 개선 없음")
-                    write_run(runs_dir, cycle, verdict, evaluation, commit_msg, changed_files)
+                    write_run(runs_dir, cycle, verdict, evaluation, commit_msg, changed_files,
+                              duration_seconds=cycle_duration, lines_added=lines_added, lines_deleted=lines_deleted)
                     break
                 print(f"  개선 없음 ({no_improvement_count}/{MAX_NO_IMPROVEMENT})")
             else:
@@ -180,7 +205,8 @@ def main():
             previous_test_total = evaluation["test_total"]
 
         # 5. 기록
-        write_run(runs_dir, cycle, verdict, evaluation, commit_msg, changed_files)
+        write_run(runs_dir, cycle, verdict, evaluation, commit_msg, changed_files,
+                  duration_seconds=cycle_duration, lines_added=lines_added, lines_deleted=lines_deleted)
         print()
 
     # 최종 요약

@@ -10,6 +10,9 @@ def write_run(
     evaluation: dict,
     commit_message: str,
     changed_files: list[str],
+    duration_seconds: float = 0,
+    lines_added: int = 0,
+    lines_deleted: int = 0,
 ) -> Path:
     """사이클 실행 결과를 runs/run-{NNN}.md에 기록한다."""
     runs_path = Path(runs_dir)
@@ -23,12 +26,15 @@ def write_run(
     build_status = "성공" if evaluation["build_success"] else "실패"
     diff_str = f"+{test_diff}" if test_diff >= 0 else str(test_diff)
     files_str = ", ".join(changed_files) if changed_files else "없음"
+    duration_str = f"{int(duration_seconds)}초" if duration_seconds > 0 else "N/A"
 
     content = f"""# Run {cycle:03d}
 - 사이클: {cycle}
 - 판정: {verdict}
 - 빌드: {build_status}
 - 테스트: {test_passed}/{test_total} (이전 대비 {diff_str})
+- 소요 시간: {duration_str}
+- 코드 변경: +{lines_added}/-{lines_deleted} lines
 - AI 커밋 메시지: "{commit_message}"
 - 변경 파일: {files_str}
 """

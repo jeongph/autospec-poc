@@ -73,3 +73,21 @@ def test_summarize_runs_with_data():
         assert "Run 001" in summary
         assert "금액 검증 추가" in summary
         assert "accept" in summary
+
+def test_write_run_includes_duration_and_lines():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        runs_dir = Path(tmpdir) / "runs"
+        write_run(
+            runs_dir=str(runs_dir),
+            cycle=1,
+            verdict="accept",
+            evaluation={"build_success": True, "test_total": 25, "test_passed": 25, "test_failed": 0, "test_diff": 3},
+            commit_message="feat: CRUD 구현",
+            changed_files=["TodoService.java"],
+            duration_seconds=245.5,
+            lines_added=120,
+            lines_deleted=5,
+        )
+        content = (runs_dir / "run-001.md").read_text()
+        assert "245초" in content
+        assert "+120/-5 lines" in content
