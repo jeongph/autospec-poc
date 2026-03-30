@@ -481,6 +481,103 @@ class TodoApiTest {
     }
 
     @Test
+    void 목록_조회에서_생성한_할일이_포함된다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("목록 검증용 할일");
+        request.setPriority(TodoPriority.HIGH);
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        Long createdId = objectMapper.readTree(response).get("id").asLong();
+
+        mockMvc.perform(get("/api/todos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[?(@.id == " + createdId + ")].title").value("목록 검증용 할일"))
+                .andExpect(jsonPath("$[?(@.id == " + createdId + ")].priority").value("HIGH"));
+    }
+
+    @Test
+    void 진행중에서_진행중으로_변경할_수_없다() throws Exception {
+        TodoCreateRequest createRequest = new TodoCreateRequest();
+        createRequest.setTitle("진행중 중복 변경 테스트");
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(response).get("id").asLong();
+
+        TodoStatusUpdateRequest toInProgress = new TodoStatusUpdateRequest();
+        toInProgress.setStatus(TodoStatus.IN_PROGRESS);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(toInProgress)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toInProgress)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 잘못된_마감일_형식으로_요청하면_400을_반환한다() throws Exception {
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"테스트\", \"dueDate\": \"not-a-date\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 상태_변경_시_잘못된_형식의_ID이면_400을_반환한다() throws Exception {
+        TodoStatusUpdateRequest request = new TodoStatusUpdateRequest();
+        request.setStatus(TodoStatus.IN_PROGRESS);
+
+        mockMvc.perform(patch("/api/todos/abc/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 생성_응답에_ID가_자동_생성된다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("ID 자동생성 검증");
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.id").value(greaterThan(0)));
+    }
+
+    @Test
+    void 마감일_없이_생성하면_dueDate가_null이다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("마감일 없는 할일");
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("마감일 없는 할일"))
+                .andExpect(jsonPath("$.dueDate").doesNotExist());
+    }
+
+    @Test
     void 할일_전체_라이프사이클을_검증한다() throws Exception {
         TodoCreateRequest request = new TodoCreateRequest();
         request.setTitle("라이프사이클 테스트");

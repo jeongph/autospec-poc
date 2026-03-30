@@ -1,11 +1,13 @@
 package com.example.todo;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
 
 @Service
+@Transactional(readOnly = true)
 public class TodoService {
 
     private final TodoRepository todoRepository;
@@ -14,6 +16,7 @@ public class TodoService {
         this.todoRepository = todoRepository;
     }
 
+    @Transactional
     public Todo create(TodoCreateRequest request) {
         validateTitle(request.getTitle());
         validateDueDate(request.getDueDate());
@@ -31,6 +34,7 @@ public class TodoService {
                 .orElseThrow(() -> new TodoNotFoundException(id));
     }
 
+    @Transactional
     public Todo updateStatus(Long id, TodoStatus newStatus) {
         if (newStatus == null) {
             throw new InvalidTodoException("변경할 상태값은 필수입니다");
