@@ -30,6 +30,18 @@ public class Todo {
 
     protected Todo() {}
 
+    public Todo(String title, LocalDate dueDate, TodoPriority priority) {
+        this.title = title;
+        this.dueDate = dueDate;
+        this.priority = priority != null ? priority : TodoPriority.MEDIUM;
+        this.status = TodoStatus.PENDING;
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = Instant.now();
+    }
+
     public Long getId() { return id; }
 
     public String getTitle() { return title; }

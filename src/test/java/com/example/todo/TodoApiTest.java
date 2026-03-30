@@ -1,0 +1,213 @@
+package com.example.todo;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDate;
+
+import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class TodoApiTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private TodoRepository todoRepository;
+
+    @Test
+    void 할일을_생성하면_대기_상태이다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("테스트 할일");
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("테스트 할일"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.priority").value("MEDIUM"))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty());
+    }
+
+    @Test
+    void 제목_없는_할일은_만들_수_없다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 빈_문자열_제목으로_할일을_만들_수_없다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("   ");
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void 과거_마감일로_할일을_만들_수_없다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("테스트");
+        request.setDueDate(LocalDate.now().minusDays(1));
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void 우선순위_기본값은_보통이다() throws Exception {
+        TodoCreateRequest request = new TodoCreateRequest();
+        request.setTitle("기본 우선순위 테스트");
+
+        mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.priority").value("MEDIUM"));
+    }
+
+    @Test
+    void 할일_목록을_조회한다() throws Exception {
+        mockMvc.perform(get("/api/todos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void 존재하지_않는_할일을_조회하면_404를_반환한다() throws Exception {
+        mockMvc.perform(get("/api/todos/99999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 대기에서_진행중으로_상태를_변경한다() throws Exception {
+        TodoCreateRequest createRequest = new TodoCreateRequest();
+        createRequest.setTitle("상태 변경 테스트");
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(response).get("id").asLong();
+
+        TodoStatusUpdateRequest statusRequest = new TodoStatusUpdateRequest();
+        statusRequest.setStatus(TodoStatus.IN_PROGRESS);
+
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(statusRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+    }
+
+    @Test
+    void 진행중에서_완료로_상태를_변경한다() throws Exception {
+        TodoCreateRequest createRequest = new TodoCreateRequest();
+        createRequest.setTitle("완료 테스트");
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(response).get("id").asLong();
+
+        TodoStatusUpdateRequest toInProgress = new TodoStatusUpdateRequest();
+        toInProgress.setStatus(TodoStatus.IN_PROGRESS);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(toInProgress)));
+
+        TodoStatusUpdateRequest toDone = new TodoStatusUpdateRequest();
+        toDone.setStatus(TodoStatus.DONE);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toDone)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DONE"));
+    }
+
+    @Test
+    void 완료된_할일의_상태는_바꿀_수_없다() throws Exception {
+        TodoCreateRequest createRequest = new TodoCreateRequest();
+        createRequest.setTitle("완료 후 변경 불가 테스트");
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(response).get("id").asLong();
+
+        TodoStatusUpdateRequest toInProgress = new TodoStatusUpdateRequest();
+        toInProgress.setStatus(TodoStatus.IN_PROGRESS);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(toInProgress)));
+
+        TodoStatusUpdateRequest toDone = new TodoStatusUpdateRequest();
+        toDone.setStatus(TodoStatus.DONE);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(toDone)));
+
+        TodoStatusUpdateRequest toPending = new TodoStatusUpdateRequest();
+        toPending.setStatus(TodoStatus.PENDING);
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toPending)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
+    void 잘못된_상태_변경은_거부한다_대기에서_완료() throws Exception {
+        TodoCreateRequest createRequest = new TodoCreateRequest();
+        createRequest.setTitle("잘못된 상태 변경 테스트");
+
+        String response = mockMvc.perform(post("/api/todos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        Long id = objectMapper.readTree(response).get("id").asLong();
+
+        TodoStatusUpdateRequest toDone = new TodoStatusUpdateRequest();
+        toDone.setStatus(TodoStatus.DONE);
+
+        mockMvc.perform(patch("/api/todos/" + id + "/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(toDone)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+}
